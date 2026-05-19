@@ -94,6 +94,30 @@ export interface EvaluationResult {
   overall_score: number;
 }
 
+export interface JudgeResult {
+  id: string;
+  evaluation_id: string;
+  run_id: string | null;
+  compared_run_a_id: string | null;
+  compared_run_b_id: string | null;
+  judge_provider_id: string;
+  judge_model_id: string;
+  blinded_labels: Record<string, string>;
+  rubric_scores: Record<string, number>;
+  overall_score: number;
+  preference: "A" | "B" | "tie" | string;
+  confidence: number;
+  reasoning_summary: string;
+  latency_ms: number;
+  token_usage?: {
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    estimated_cost_usd: number;
+  } | null;
+  judge_model?: ModelConfig | null;
+}
+
 export interface RunRecord {
   id: string;
   experiment_id: string;
@@ -122,23 +146,48 @@ export interface RunRecord {
     estimated_cost_usd: number;
   } | null;
   evaluation?: EvaluationResult | null;
+  judge_results?: JudgeResult[];
   error?: {
     error_type: string;
     message: string;
   } | null;
 }
 
+export interface JudgeSummary {
+  judge_result_count: number;
+  average_overall_score: number;
+  average_confidence: number;
+  preference_counts: Record<string, number>;
+  estimated_cost_usd: number;
+  total_tokens: number;
+}
+
+export interface RunSummary {
+  total: number;
+  pending: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  canceled: number;
+  cost_so_far: number;
+  total_tokens: number;
+  judge?: JudgeSummary;
+}
+
 export interface ExperimentResults {
   experiment: Experiment;
-  summary: Record<string, number>;
+  summary: RunSummary;
   aggregate: Record<string, number>;
   by_variant: Record<string, Record<string, number>>;
+  judge_summary: JudgeSummary;
+  judge_results: JudgeResult[];
   runs: RunRecord[];
   comparisons: Array<{
     task_item_id: string;
     task_input: Record<string, unknown>;
     left: RunRecord;
     right: RunRecord;
+    judge_result?: JudgeResult | null;
   }>;
 }
 

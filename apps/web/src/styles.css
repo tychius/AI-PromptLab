@@ -528,6 +528,22 @@ tbody tr:hover {
   color: var(--muted);
 }
 
+.judge-note {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #10100e;
+}
+
+.judge-note p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
 .empty-state {
   display: grid;
   place-items: center;

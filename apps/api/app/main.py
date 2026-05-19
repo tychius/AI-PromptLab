@@ -15,6 +15,7 @@ from .seed import seed_database
 from .services.costs import estimate_run_cost
 from .services.evaluators import aggregate_results
 from .services.exports import export_experiment
+from .services.judges import judge_experiment, judge_results_for_experiment, judge_results_for_run, judge_summary
 from .services.prompt_rendering import render_prompt
 from .services.run_matrix import create_run_matrix
 from .services.runner import log_event, run_experiment, run_one, run_summary
@@ -320,6 +321,8 @@ def experiment_results(experiment_id: str, db: Session = Depends(get_db)) -> dic
         "summary": run_summary(db, experiment.id),
         "aggregate": aggregate_results(metrics),
         "by_variant": {variant_id: aggregate_results([item for item in values if item]) for variant_id, values in by_variant.items()},
+        "judge_summary": judge_summary(db, experiment.id),
+        "judge_results": judge_results_for_experiment(db, experiment.id),
         "runs": runs,
         "comparisons": _side_by_side(runs),
     }
@@ -467,9 +470,11 @@ def list_evaluations(experiment_id: str, db: Session = Depends(get_db)) -> list[
 
 
 @app.post("/experiments/{experiment_id}/evaluate")
-def evaluate_experiment(experiment_id: str, db: Session = Depends(get_db)) -> dict:
-    # Evaluation is run inline during mock execution; this endpoint reports current deterministic coverage.
-    require(db.get(models.Experiment, experiment_id), "Experiment not found.")
+def evaluate_experiment(experiment_id: str, payload: schemas.EvaluateRequest | None = None, db: Session = Depends(get_db)) -> dict:
+    experiment = require(db.get(models.Experiment, experiment_id), "Experiment not found.")
+    request = payload or schemas.EvaluateRequest()
+    if request.evaluation_type == "judge":
+        return judge_experiment(db, experiment, judge_model_id=request.judge_model_id, max_pairs=request.max_pairs)
     results = (
         db.query(models.EvaluationResult)
         .join(models.Run, models.EvaluationResult.run_id == models.Run.id)
@@ -482,6 +487,18 @@ def evaluate_experiment(experiment_id: str, db: Session = Depends(get_db)) -> di
 @app.get("/runs/{run_id}/evaluations")
 def run_evaluations(run_id: str, db: Session = Depends(get_db)) -> list[dict]:
     return list_rows(db.query(models.EvaluationResult).filter(models.EvaluationResult.run_id == run_id).all())
+
+
+@app.get("/experiments/{experiment_id}/judge-results")
+def list_experiment_judge_results(experiment_id: str, db: Session = Depends(get_db)) -> list[dict]:
+    require(db.get(models.Experiment, experiment_id), "Experiment not found.")
+    return judge_results_for_experiment(db, experiment_id)
+
+
+@app.get("/runs/{run_id}/judge-results")
+def list_run_judge_results(run_id: str, db: Session = Depends(get_db)) -> list[dict]:
+    require(db.get(models.Run, run_id), "Run not found.")
+    return judge_results_for_run(db, run_id)
 
 
 @app.get("/logs")
@@ -597,6 +614,7 @@ def _run_enriched(db: Session, run: models.Run) -> dict:
         "output": row_to_dict(output) if output else None,
         "token_usage": row_to_dict(usage) if usage else None,
         "evaluation": row_to_dict(evaluation) if evaluation else None,
+        "judge_results": judge_results_for_run(db, run.id),
         "error": row_to_dict(error) if error else None,
     }
 
@@ -612,5 +630,23 @@ def _side_by_side(runs: list[dict]) -> list[dict]:
         if len(task_runs) < 2:
             continue
         task_runs = sorted(task_runs, key=lambda item: item["prompt_variant"]["name"])
-        comparisons.append({"task_item_id": task_id, "task_input": task_runs[0]["task_item"]["input_payload"], "left": task_runs[0], "right": task_runs[1]})
+        comparisons.append(
+            {
+                "task_item_id": task_id,
+                "task_input": task_runs[0]["task_item"]["input_payload"],
+                "left": task_runs[0],
+                "right": task_runs[1],
+                "judge_result": _judge_for_pair(task_runs[0], task_runs[1]),
+            }
+        )
     return comparisons
+
+
+def _judge_for_pair(left: dict, right: dict) -> dict | None:
+    left_judges = left.get("judge_results") or []
+    for judge in left_judges:
+        labels = judge.get("blinded_labels") or {}
+        values = {labels.get("A"), labels.get("B")}
+        if left["id"] in values and right["id"] in values:
+            return judge
+    return None

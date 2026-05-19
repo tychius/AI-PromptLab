@@ -125,3 +125,8 @@ class ModelCreate(BaseModel):
     pricing_effective_date: str = ""
     enabled: bool = False
 
+
+class EvaluateRequest(BaseModel):
+    evaluation_type: str = "deterministic"
+    judge_model_id: str = "model-mock-json-extractor"
+    max_pairs: int | None = Field(default=None, ge=1, le=200)

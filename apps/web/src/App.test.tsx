@@ -160,8 +160,29 @@ const results = {
   summary: { total: 2, pending: 0, running: 0, succeeded: 2, failed: 0, canceled: 0, total_tokens: 34, cost_so_far: 0 },
   aggregate: { valid_json_rate: 1, schema_compliance_rate: 1, field_accuracy: 0.9, overall_score: 0.95 },
   by_variant: { "variant-a": { valid_json_rate: 1, schema_compliance_rate: 1, field_accuracy: 0.9, missing_field_count: 0, extra_field_count: 0 } },
+  judge_summary: { judge_result_count: 1, average_overall_score: 0.9, average_confidence: 0.7, preference_counts: { A: 1, B: 0, tie: 0 }, estimated_cost_usd: 0, total_tokens: 20 },
+  judge_results: [
+    {
+      id: "judge-1",
+      evaluation_id: "eval-judge",
+      run_id: null,
+      compared_run_a_id: "run-1",
+      compared_run_b_id: "run-2",
+      judge_provider_id: "provider-mock",
+      judge_model_id: "model-mock-json-extractor",
+      blinded_labels: { A: "run-1", B: "run-2" },
+      rubric_scores: { correctness: 0.9, completeness: 0.9, format_compliance: 1, ambiguity_handling: 0.8, conciseness: 1 },
+      overall_score: 0.9,
+      preference: "A",
+      confidence: 0.7,
+      reasoning_summary: "Mock judge prefers A.",
+      latency_ms: 1,
+      token_usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20, estimated_cost_usd: 0 },
+      judge_model: bootstrap.models[0]
+    }
+  ],
   runs: [run],
-  comparisons: [{ task_item_id: "item-1", task_input: taskItems[0].input_payload, left: run, right: { ...run, id: "run-2", prompt_variant: variants[1], prompt_variant_id: "variant-b" } }]
+  comparisons: [{ task_item_id: "item-1", task_input: taskItems[0].input_payload, left: run, right: { ...run, id: "run-2", prompt_variant: variants[1], prompt_variant_id: "variant-b" }, judge_result: null }]
 };
 
 function setupFetch() {
@@ -172,6 +193,7 @@ function setupFetch() {
     if (url.endsWith("/task-sets/taskset-1/items")) return jsonResponse(taskItems);
     if (url.endsWith("/experiments/exp-1/prompt-variants")) return jsonResponse(method === "POST" ? variants[0] : variants);
     if (url.endsWith("/experiments/exp-1/results")) return jsonResponse(results);
+    if (url.endsWith("/experiments/exp-1/evaluate")) return jsonResponse({ judged: 1, skipped: 0, failed: 0, summary: results.judge_summary });
     if (url.endsWith("/experiments/exp-1/logs")) return jsonResponse([{ id: "log-1", entity_type: "run", entity_id: "run-1", level: "info", message: "Mock run succeeded.", metadata: {}, created_at: "now" }]);
     if (url.endsWith("/artifacts")) return jsonResponse([{ id: "artifact-1", artifact_type: "jsonl", path: "data/exports/exp-1.jsonl", size_bytes: 100, created_at: "now" }]);
     if (url.endsWith("/research-cases") && method === "POST") return jsonResponse({ ...bootstrap.research_cases[0], id: "case-new" });
@@ -211,6 +233,9 @@ describe("App", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /compare/i }));
     expect(screen.getAllByText(/rendered prompt and metadata/i).length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole("button", { name: /judge/i }));
+    expect(screen.getByRole("heading", { name: /pairwise output judging/i })).toBeInTheDocument();
   });
 
   it("creates a research case and triggers matrix/run/export actions", async () => {
@@ -229,5 +254,9 @@ describe("App", () => {
     await userEvent.click(screen.getByRole("button", { name: /export/i }));
     await userEvent.click(screen.getByRole("button", { name: /jsonl run export/i }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/export/jsonl"), expect.anything()));
+
+    await userEvent.click(screen.getByRole("button", { name: /judge/i }));
+    await userEvent.click(screen.getByRole("button", { name: /run judge evaluator/i }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/evaluate"), expect.objectContaining({ method: "POST" })));
   });
 });

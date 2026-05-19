@@ -101,3 +101,32 @@ Remaining limitations:
 - Changed the active backend port to `8001` because an old/stale local listener continued serving on `8000`.
 - Updated frontend API default, README, and AGENTS.md to use `http://127.0.0.1:8001`.
 - Added explicit dotenv loading from repo root and test isolation via `PROMPTLAB_SKIP_DOTENV` so automated tests do not read live keys or make paid calls.
+
+## 2026-05-19 - Follow-Up: Judge Evaluator And Hard Tasks
+
+- Implemented pairwise judge evaluation as a backend service using the existing `JudgeResult` and `TokenUsage` tables.
+- Judge evaluation now:
+  - groups comparable successful runs by task item, model, and repetition
+  - blinds outputs as A/B
+  - uses a selected judge model
+  - requests strict JSON rubric output
+  - parses and validates judge JSON
+  - stores rubric scores, overall score, preference, confidence, concise reasoning summary, raw judge response metadata, latency, token usage, reasoning tokens, and estimated cost
+  - prevents duplicate judge rows for the same evaluation/model/run pair
+- Added API support:
+  - `POST /experiments/{id}/evaluate` with `evaluation_type=judge`
+  - `GET /experiments/{id}/judge-results`
+  - `GET /runs/{id}/judge-results`
+  - judge summaries embedded in experiment results and run summaries
+- Added a frontend Judge tab with model selector, max-pair limit, run button, judge summary metrics, and recent judge decisions.
+- Added judge results into side-by-side comparison context and exports.
+- Added `data/sample_task_sets/hard_role_context_tasks.jsonl` for harder role-context stress testing.
+- Fixed cost estimate reporting so `run_count` includes selected model count.
+- Live validation:
+  - Ran Gemini 3.1 Pro Preview thinking medium as judge on one role-vs-no-role pair.
+  - Stored one judge result with preference `tie`, confidence `1.0`, total judge tokens `1336`, estimated judge cost `$0.003632`.
+- Verification:
+  - `python -m compileall apps\api\app` passed.
+  - `npm test` passed: 2 frontend tests and 8 backend tests.
+  - `npm run build:web` passed.
+  - Browser smoke confirmed the Judge tab and Gemini judge model selector render.

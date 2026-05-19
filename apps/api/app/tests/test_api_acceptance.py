@@ -129,6 +129,18 @@ def test_run_matrix_mock_run_evaluation_and_results(client: TestClient):
     assert run["token_usage"]["total_tokens"] > 0
     assert run["latency_ms"] is not None
 
+    judge = client.post(
+        f"/experiments/{experiment_id}/evaluate",
+        json={"evaluation_type": "judge", "judge_model_id": "model-mock-json-extractor", "max_pairs": 2},
+    ).json()
+    assert judge["judged"] == 2
+    judged_results = client.get(f"/experiments/{experiment_id}/judge-results").json()
+    assert len(judged_results) == 2
+    assert judged_results[0]["preference"] in {"A", "B", "tie"}
+    refreshed = client.get(f"/experiments/{experiment_id}/results").json()
+    assert refreshed["judge_summary"]["judge_result_count"] == 2
+    assert refreshed["comparisons"][0]["judge_result"] is not None
+
 
 def test_invalid_json_and_mock_error_are_stored_and_rerunnable(client: TestClient):
     case_id = client.get("/bootstrap").json()["default_research_case_id"]

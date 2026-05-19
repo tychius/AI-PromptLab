@@ -54,6 +54,12 @@ def _export_rows(db: Session, experiment_id: str) -> list[dict[str, Any]]:
         output = db.query(models.Output).filter(models.Output.run_id == run.id).order_by(models.Output.created_at.desc()).first()
         usage = db.query(models.TokenUsage).filter(models.TokenUsage.run_id == run.id).first()
         eval_result = db.query(models.EvaluationResult).filter(models.EvaluationResult.run_id == run.id).order_by(models.EvaluationResult.created_at.desc()).first()
+        judge_results = (
+            db.query(models.JudgeResult)
+            .filter((models.JudgeResult.compared_run_a_id == run.id) | (models.JudgeResult.compared_run_b_id == run.id) | (models.JudgeResult.run_id == run.id))
+            .order_by(models.JudgeResult.created_at.desc())
+            .all()
+        )
         error = db.get(models.ErrorRecord, run.error_id) if run.error_id else None
         rows.append(
             {
@@ -72,6 +78,17 @@ def _export_rows(db: Session, experiment_id: str) -> list[dict[str, Any]]:
                 "output": output.raw_text if output else "",
                 "parsed_json": output.parsed_json if output else None,
                 "metrics": eval_result.metrics if eval_result else {},
+                "judge_results": [
+                    {
+                        "judge_model_id": judge.judge_model_id,
+                        "rubric_scores": judge.rubric_scores,
+                        "overall_score": judge.overall_score,
+                        "preference": judge.preference,
+                        "confidence": judge.confidence,
+                        "reasoning_summary": judge.reasoning_summary,
+                    }
+                    for judge in judge_results
+                ],
                 "input_tokens": usage.input_tokens if usage else 0,
                 "output_tokens": usage.output_tokens if usage else 0,
                 "estimated_cost_usd": usage.estimated_cost_usd if usage else 0,
@@ -146,7 +163,7 @@ def _markdown_report(db: Session, experiment: models.Experiment, rows: list[dict
 
 ## Evaluation Methods
 
-Deterministic structured-output evaluation for valid JSON, schema compliance, field accuracy, missing fields, and extra fields.
+Deterministic structured-output evaluation for valid JSON, schema compliance, field accuracy, missing fields, and extra fields. Pairwise judge evaluations are included when configured and run.
 
 ## Aggregate Results
 
@@ -187,4 +204,3 @@ def _representative_examples(rows: list[dict[str, Any]]) -> str:
 
 def _average(values: list[int]) -> int:
     return int(sum(values) / len(values)) if values else 0
-

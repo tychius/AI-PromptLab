@@ -8,6 +8,7 @@ from app.providers import default_model_parameters, run_live_provider
 from app.providers.dispatcher import LiveProviderConfigurationError, LiveProviderExecutionError
 
 from .evaluators import evaluate_structured_output, parse_json_raw
+from .judges import judge_summary
 from .mock_provider import MockProviderError, run_mock_provider
 from .prompt_rendering import PromptRenderError, render_prompt
 from .utils import new_id, now_iso, redact_secrets, stable_hash
@@ -184,9 +185,18 @@ def run_summary(db: Session, experiment_id: str) -> dict:
     for run in runs:
         counts[run.status] = counts.get(run.status, 0) + 1
     usage = db.query(models.TokenUsage).join(models.Run, models.TokenUsage.run_id == models.Run.id).filter(models.Run.experiment_id == experiment_id).all()
+    judge_usage = (
+        db.query(models.TokenUsage)
+        .join(models.JudgeResult, models.TokenUsage.judge_result_id == models.JudgeResult.id)
+        .join(models.Evaluation, models.JudgeResult.evaluation_id == models.Evaluation.id)
+        .filter(models.Evaluation.experiment_id == experiment_id)
+        .all()
+    )
+    all_usage = [*usage, *judge_usage]
     return {
         "total": len(runs),
         **counts,
-        "cost_so_far": round(sum(item.estimated_cost_usd for item in usage), 6),
-        "total_tokens": sum(item.total_tokens for item in usage),
+        "cost_so_far": round(sum(item.estimated_cost_usd for item in all_usage), 6),
+        "total_tokens": sum(item.total_tokens for item in all_usage),
+        "judge": judge_summary(db, experiment_id),
     }

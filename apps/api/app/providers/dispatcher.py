@@ -150,6 +150,8 @@ def _run_google(
         "maxOutputTokens": int(model_parameters.get("max_output_tokens", 900)),
         "responseMimeType": "application/json",
     }
+    if rendered_prompt.get("output_schema"):
+        generation_config["responseSchema"] = _gemini_response_schema(rendered_prompt["output_schema"])
     thinking_level = model_parameters.get("thinking_level")
     if thinking_level:
         generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
@@ -353,6 +355,25 @@ def _responses_messages(rendered_prompt: dict[str, Any], *, supports_developer: 
             role = "system"
         messages.append({"role": role, "content": str(content)})
     return messages
+
+
+def _gemini_response_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    allowed = {"type", "properties", "items", "required", "enum", "description", "nullable"}
+    if isinstance(schema, dict):
+        cleaned: dict[str, Any] = {}
+        for key, value in schema.items():
+            if key not in allowed:
+                continue
+            if key == "properties" and isinstance(value, dict):
+                cleaned[key] = {prop: _gemini_response_schema(prop_schema) for prop, prop_schema in value.items()}
+            elif key == "items" and isinstance(value, dict):
+                cleaned[key] = _gemini_response_schema(value)
+            else:
+                cleaned[key] = value
+        if "enum" in cleaned and "type" not in cleaned:
+            cleaned["type"] = "string"
+        return cleaned
+    return schema
 
 
 def _anthropic_system(rendered_prompt: dict[str, Any]) -> str:

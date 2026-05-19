@@ -9,6 +9,7 @@ import {
   Download,
   FileJson,
   FlaskConical,
+  Gavel,
   KeyRound,
   Layers3,
   ListRestart,
@@ -44,6 +45,7 @@ type TabId =
   | "tasks"
   | "prompts"
   | "models"
+  | "evaluations"
   | "monitor"
   | "comparison"
   | "results"
@@ -58,6 +60,7 @@ const tabs: Array<{ id: TabId; label: string; Icon: typeof FlaskConical }> = [
   { id: "tasks", label: "Task Sets", Icon: ClipboardList },
   { id: "prompts", label: "Prompts", Icon: Braces },
   { id: "models", label: "Models", Icon: Database },
+  { id: "evaluations", label: "Judge", Icon: Gavel },
   { id: "monitor", label: "Monitor", Icon: MonitorDot },
   { id: "comparison", label: "Compare", Icon: SplitSquareHorizontal },
   { id: "results", label: "Results", Icon: BarChart3 },
@@ -99,6 +102,8 @@ function App() {
   const [selectedTaskSetId, setSelectedTaskSetId] = useState("");
   const [selectedExperimentId, setSelectedExperimentId] = useState("");
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>(["model-mock-json-extractor"]);
+  const [selectedJudgeModelId, setSelectedJudgeModelId] = useState("model-google-gemini-31-pro-medium");
+  const [maxJudgePairs, setMaxJudgePairs] = useState(12);
   const [taskItems, setTaskItems] = useState<TaskItem[]>([]);
   const [variants, setVariants] = useState<PromptVariant[]>([]);
   const [results, setResults] = useState<ExperimentResults | null>(null);
@@ -161,6 +166,14 @@ function App() {
       setSelectedModelIds(selectedExperiment.model_ids);
     }
   }, [selectedExperiment?.id, selectedExperiment?.model_ids]);
+
+  useEffect(() => {
+    const models = boot?.models ?? [];
+    if (models.some((model) => model.id === selectedJudgeModelId)) return;
+    const preferred = models.find((model) => model.id === "model-google-gemini-31-pro-medium");
+    const fallback = models.find((model) => model.id === "model-mock-json-extractor") ?? models.find((model) => model.enabled);
+    if (preferred ?? fallback) setSelectedJudgeModelId((preferred ?? fallback)!.id);
+  }, [boot?.models, selectedJudgeModelId]);
 
   async function refreshAll(nextExperimentId = selectedExperimentId, nextCaseId = selectedCaseId, nextTaskSetId = selectedTaskSetId) {
     const bootstrap = await apiGet<Bootstrap>("/bootstrap");
@@ -282,6 +295,19 @@ function App() {
 
   async function runSelectedExperiment() {
     await act("Running selected experiment matrix...", () => apiPost(`/experiments/${selectedExperimentId}/run`), "results");
+  }
+
+  async function runJudgeEvaluator() {
+    await act(
+      "Running pairwise judge evaluator...",
+      () =>
+        apiPost(`/experiments/${selectedExperimentId}/evaluate`, {
+          evaluation_type: "judge",
+          judge_model_id: selectedJudgeModelId,
+          max_pairs: maxJudgePairs
+        }),
+      "evaluations"
+    );
   }
 
   async function rerunFailed() {
@@ -594,6 +620,68 @@ function App() {
           />
         )}
 
+        {activeTab === "evaluations" && (
+          <section className="page-section two-pane">
+            <section className="panel">
+              <p className="eyebrow">Judge evaluator</p>
+              <h2>Pairwise output judging</h2>
+              <div className="form-grid">
+                <label>
+                  Judge model
+                  <select value={selectedJudgeModelId} onChange={(event) => setSelectedJudgeModelId(event.target.value)}>
+                    {(boot?.models ?? [])
+                      .filter((model) => model.enabled || model.id === "model-mock-json-extractor")
+                      .map((model) => {
+                        const provider = providerForModel(boot?.providers ?? [], model);
+                        return (
+                          <option key={model.id} value={model.id}>
+                            {model.display_name} / {provider?.configuration_status ?? "unknown"}
+                          </option>
+                        );
+                      })}
+                  </select>
+                </label>
+                <label>
+                  Max pairs
+                  <input type="number" min={1} max={200} value={maxJudgePairs} onChange={(event) => setMaxJudgePairs(Number(event.target.value))} />
+                </label>
+                <button className="primary-button" disabled={busy || !selectedExperimentId} onClick={runJudgeEvaluator}>
+                  <Gavel aria-hidden="true" /> Run judge evaluator
+                </button>
+              </div>
+              <div className="warning-list">
+                <span>
+                  <AlertTriangle aria-hidden="true" /> Judge scores are evidence, not ground truth.
+                </span>
+                <span>
+                  <AlertTriangle aria-hidden="true" /> Live judge models may add provider cost.
+                </span>
+              </div>
+            </section>
+            <section className="panel">
+              <p className="eyebrow">Judge summary</p>
+              <h2>{results?.judge_summary.judge_result_count ?? 0} judged pairs</h2>
+              <div className="metric-grid compact">
+                <Metric label="Avg judge score" value={formatPercent(results?.judge_summary.average_overall_score ?? 0)} />
+                <Metric label="Avg confidence" value={formatPercent(results?.judge_summary.average_confidence ?? 0)} />
+                <Metric label="Judge tokens" value={results?.judge_summary.total_tokens ?? 0} />
+                <Metric label="Judge cost" value={`$${(results?.judge_summary.estimated_cost_usd ?? 0).toFixed(4)}`} />
+              </div>
+              <div className="scroll-list">
+                {(results?.judge_results ?? []).slice(0, 20).map((judge) => (
+                  <article className="mini-card" key={judge.id}>
+                    <strong>
+                      Preference {judge.preference} / {formatPercent(judge.overall_score)}
+                    </strong>
+                    <p>{judge.reasoning_summary}</p>
+                    <code>{judge.judge_model?.display_name ?? judge.judge_model_id}</code>
+                  </article>
+                ))}
+              </div>
+            </section>
+          </section>
+        )}
+
         {activeTab === "monitor" && (
           <section className="page-section">
             <div className="metric-grid">
@@ -647,6 +735,8 @@ function App() {
               <Metric label="Schema compliance" value={`${Math.round((results?.aggregate.schema_compliance_rate ?? 0) * 100)}%`} />
               <Metric label="Field accuracy" value={`${Math.round((results?.aggregate.field_accuracy ?? 0) * 100)}%`} />
               <Metric label="Overall score" value={`${Math.round((results?.aggregate.overall_score ?? 0) * 100)}%`} />
+              <Metric label="Judge pairs" value={results?.judge_summary.judge_result_count ?? 0} />
+              <Metric label="Judge confidence" value={formatPercent(results?.judge_summary.average_confidence ?? 0)} />
             </div>
             <section className="panel">
               <p className="eyebrow">Results dashboard</p>
@@ -949,6 +1039,15 @@ function Comparison({ comparison }: { comparison: NonNullable<ExperimentResults[
         <p className="eyebrow">Task input</p>
         <h2>{comparison.task_item_id}</h2>
         <pre>{JSON.stringify(comparison.task_input, null, 2)}</pre>
+        {comparison.judge_result && (
+          <div className="judge-note">
+            <p className="eyebrow">Judge</p>
+            <strong>
+              Preference {comparison.judge_result.preference} / {formatPercent(comparison.judge_result.overall_score)}
+            </strong>
+            <p>{comparison.judge_result.reasoning_summary}</p>
+          </div>
+        )}
       </section>
       {[comparison.left, comparison.right].map((run) => (
         <section className="panel" key={run.id}>

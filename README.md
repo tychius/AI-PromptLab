@@ -108,6 +108,34 @@ Backend tests use `data/promptlab_test.db` and do not require live provider keys
 11. Inspect structured logs in Logs.
 12. Generate JSONL, CSV, and Markdown artifacts in Export.
 
+## Judge Evaluation
+
+Use the Judge screen to select a model for pairwise evaluation. The evaluator compares successful runs with the same task item, model, and repetition, then stores rubric scores, preference, confidence, concise reasoning summary, latency, token usage, and estimated cost.
+
+Default safe option:
+
+```text
+Mock JSON Extractor
+```
+
+Typical live judge option:
+
+```text
+Google Gemini 3.1 Pro Preview - thinking medium
+```
+
+Judge results are not ground truth. Treat them as one additional measurement alongside deterministic metrics and human review.
+
+## Harder Task Sets
+
+Additional stress-test tasks are available at:
+
+```text
+data/sample_task_sets/hard_role_context_tasks.jsonl
+```
+
+These include ambiguity, negation, stale dates, internal/external entity ambiguity, and conditional urgency cases for testing whether role prompts actually help.
+
 ## Exports
 
 Generated exports are written to:
